@@ -41,8 +41,8 @@ docker_create_db_directories() {
 	chmod 00700 "$PGDATA" || :
 
 	# ignore failure since it will be fine when using the image provided directory; see also https://github.com/docker-library/postgres/pull/289
-	mkdir -p /var/run/postgresql || :
-	chmod 03775 /var/run/postgresql || :
+	mkdir -p /run/postgresql || :
+	chmod 03775 /run/postgresql || :
 
 	# Create the transaction log directory before initdb is run so the directory is owned by the correct user
 	if [ -n "${POSTGRES_INITDB_WALDIR:-}" ]; then
@@ -56,7 +56,7 @@ docker_create_db_directories() {
 	# allow the container to be started with `--user`
 	if [ "$user" = '0' ]; then
 		find "$PGDATA" \! -user postgres -exec chown postgres '{}' +
-		find /var/run/postgresql \! -user postgres -exec chown postgres '{}' +
+		find /run/postgresql \! -user postgres -exec chown postgres '{}' +
 	fi
 }
 
@@ -296,6 +296,11 @@ docker_temp_server_start() {
 	# does not listen on external TCP/IP and waits until start finishes
 	set -- "$@" -c listen_addresses='' -p "${PGPORT:-5432}"
 
+	# a new database has no base backup yet, so nothing can use its WAL (see https://github.com/docker-library/postgres/pull/1439)
+	if [ -z "${DATABASE_ALREADY_EXISTS:-}" ]; then
+		set -- "$@" -c archive_mode=off
+	fi
+
 	# unset NOTIFY_SOCKET so the temporary server doesn't prematurely notify
 	# any process supervisor.
 	NOTIFY_SOCKET= \
@@ -377,6 +382,8 @@ _main() {
 
 			EOM
 		fi
+
+		unset "${!POSTGRES_@}"
 	fi
 
 	exec "$@"
